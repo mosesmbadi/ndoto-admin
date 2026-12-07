@@ -1,0 +1,304 @@
+// Every call the dashboard makes to the Spring Boot API. Calls marked NOT BUILT have no backend
+// endpoint yet (see MISSING_ENDPOINTS.md); their screens are hidden in the sidebar until they exist.
+import { request, newIdempotencyKey } from "./api";
+import type {
+  AdminUser, AdminUserDetail, AuditEntry, ChatMessage, FlaggedMessage, LedgerEntry, LedgerHealth, Metrics, Page,
+  Payment, PendingDeletion, PhotoReview, Report, Role, Settings, StaffMe, StaffMember, TokenPair, Unlock,
+  VerificationReview,
+} from "./types";
+
+export interface ListParams {
+  page?: number;
+  size?: number;
+  q?: string;
+  status?: string;
+}
+
+/* ---------------- Auth ---------------- */
+
+export const auth = {
+  /** POST /auth/password (seeded staff accounts). */
+  password: (email: string, password: string) =>
+    request<TokenPair>("/auth/password", { method: "POST", body: { email, password }, auth: false }),
+  /** POST /auth/google with the ID token from Google Identity Services. */
+  google: (idToken: string) =>
+    request<TokenPair>("/auth/google", { method: "POST", body: { id_token: idToken }, auth: false }),
+  /** GET /admin/me — who is signed in and which staff roles they hold (403 if not staff). */
+  me: (): Promise<StaffMe> => request<StaffMe>("/admin/me"),
+  /** GET /health */
+  health: () => request<{ status: string }>("/health", { auth: false }),
+};
+
+/* ---------------- Overview ---------------- */
+
+export const metrics = {
+  /** GET /admin/metrics */
+  get: (): Promise<Metrics> => request<Metrics>("/admin/metrics"),
+};
+
+/* ---------------- Reports (moderator) ---------------- */
+
+export type ReportAction = "dismiss" | "warn" | "suspend" | "ban" | "remove_photo";
+
+export const reports = {
+  /** GET /admin/reports?status=&reason=&q=&page=&size= */
+  list: (p: ListParams & { reason?: string }): Promise<Page<Report>> =>
+    request("/admin/reports", { query: { ...p } }),
+  /** GET /admin/reports/{id} */
+  get: (id: string): Promise<Report> =>
+    request(`/admin/reports/${id}`),
+  /** POST /admin/reports/{id}/resolve {action, reason, suspend_days?} */
+  resolve: (id: string, action: ReportAction, reason: string, suspendDays?: number): Promise<Report> =>
+    request(`/admin/reports/${id}/resolve`, { method: "POST", body: { action, reason, suspend_days: suspendDays } }),
+};
+
+/* ---------------- Conversations (moderator, read-only context) ---------------- */
+
+export const conversations = {
+  /** GET /admin/conversations/{id}/messages — only reachable from a report or a flagged message, and audited. */
+  messages: (id: string): Promise<ChatMessage[]> =>
+    request(`/admin/conversations/${id}/messages`),
+};
+
+/* ---------------- Flagged messages (scam detector) ---------------- */
+
+export const flagged = {
+  /** GET /admin/messages/flagged?status=pending|cleared|confirmed */
+  list: (p: ListParams): Promise<Page<FlaggedMessage>> =>
+    request("/admin/messages/flagged", { query: { ...p } }),
+  /** POST /admin/messages/{id}/review {decision: clear|confirm, reason} — confirm can also suspend the sender. */
+  review: (id: string, decision: "clear" | "confirm", reason: string, suspendSender: boolean): Promise<void> =>
+    request(`/admin/messages/${id}/review`, { method: "POST", body: { decision, reason, suspend_sender: suspendSender } }),
+};
+
+/* ---------------- Photo moderation ---------------- */
+
+export const photos = {
+  /** NOT BUILT: GET /admin/photos?status=pending */
+  list: (p: ListParams): Promise<Page<PhotoReview>> =>
+    request("/admin/photos", { query: { ...p } }),
+  /** NOT BUILT: POST /admin/photos/{id}/review {decision: approve|reject, reason} — reject removes it from the profile. */
+  review: (id: string, decision: "approve" | "reject", reason?: string): Promise<void> =>
+    request(`/admin/photos/${id}/review`, { method: "POST", body: { decision, reason } }),
+};
+
+/* ---------------- Verification ---------------- */
+
+export const verifications = {
+  /** NOT BUILT: GET /admin/verifications?status=pending */
+  list: (p: ListParams): Promise<Page<VerificationReview>> =>
+    request("/admin/verifications", { query: { ...p } }),
+  /** NOT BUILT: POST /admin/verifications/{id}/review {decision, reason} — approve sets users.verified_level. */
+  review: (id: string, decision: "approve" | "reject", reason?: string): Promise<void> =>
+    request(`/admin/verifications/${id}/review`, { method: "POST", body: { decision, reason } }),
+};
+
+/* ---------------- Users ---------------- */
+
+export const users = {
+  /** GET /admin/users?q=&status=&country=&verified=&page=&size= (q matches name, phone, email, id) */
+  list: (p: ListParams & { country?: string; verified?: string }): Promise<Page<AdminUser>> =>
+    request("/admin/users", { query: { ...p } }),
+  /** GET /admin/users/{id} — full profile including hidden fields, wallet and counters. */
+  get: (id: string): Promise<AdminUserDetail> => request(`/admin/users/${id}`),
+  /** POST /admin/users/{id}/warn {reason} — sends the user an in-app warning. */
+  warn: (id: string, reason: string): Promise<void> =>
+    request(`/admin/users/${id}/warn`, { method: "POST", body: { reason } }),
+  /** POST /admin/users/{id}/suspend {days, reason} — revokes refresh tokens, hides from discovery. */
+  suspend: (id: string, days: number, reason: string): Promise<void> =>
+    request(`/admin/users/${id}/suspend`, { method: "POST", body: { days, reason } }),
+  /** POST /admin/users/{id}/ban {reason} — permanent; also blocks the phone number from re-registering. */
+  ban: (id: string, reason: string): Promise<void> =>
+    request(`/admin/users/${id}/ban`, { method: "POST", body: { reason } }),
+  /** POST /admin/users/{id}/reinstate {reason} — lifts a suspension or ban. */
+  reinstate: (id: string, reason: string): Promise<void> =>
+    request(`/admin/users/${id}/reinstate`, { method: "POST", body: { reason } }),
+  /** POST /admin/users/{id}/delete {reason} — same as DELETE /me: 30-day soft delete. */
+  remove: (id: string, reason: string): Promise<void> =>
+    request(`/admin/users/${id}/delete`, { method: "POST", body: { reason } }),
+  /** NOT BUILT: PATCH /admin/users/{id}/entitlements {verified_level?, premium_until?, unlock_price?, reason} */
+  entitlements: (id: string, patch: { verified_level?: number; premium_until?: string | null; unlock_price?: number }, reason: string): Promise<void> =>
+    request(`/admin/users/${id}/entitlements`, { method: "PATCH", body: { ...patch, reason } }),
+  /** DELETE /admin/users/{id}/photos/{index} {reason} */
+  removePhoto: (id: string, index: number, reason: string): Promise<void> =>
+    request(`/admin/users/${id}/photos/${index}`, { method: "DELETE", body: { reason } }),
+  /** POST /admin/users/{id}/notes {body} — internal staff notes, never shown to the user. */
+  addNote: (id: string, body: string): Promise<void> =>
+    request(`/admin/users/${id}/notes`, { method: "POST", body: { body } }),
+  /** GET /admin/users/{id}/reports — reports made against the user. */
+  reports: (id: string): Promise<Report[]> =>
+    request(`/admin/users/${id}/reports`),
+};
+
+/* ---------------- Wallet and ledger (admin) ---------------- */
+
+export const wallet = {
+  /** GET /admin/users/{id}/ledger */
+  ledger: (userId: string): Promise<LedgerEntry[]> =>
+    request(`/admin/users/${userId}/ledger`),
+  /** NOT BUILT: POST /admin/users/{id}/wallet/adjust {bucket: paid|promo, amount (+/-), reason} with Idempotency-Key.
+   *  Posts a balanced 'adjustment' transaction against system:adjustments. */
+  adjust: (userId: string, bucket: "paid" | "promo", amount: number, reason: string): Promise<void> =>
+    request(`/admin/users/${userId}/wallet/adjust`, { method: "POST", body: { bucket, amount, reason }, idempotencyKey: newIdempotencyKey() }),
+  /** NOT BUILT: GET /admin/ledger?account=&kind=&txn_id=&page= */
+  entries: (p: ListParams & { account?: string; kind?: string }): Promise<Page<LedgerEntry>> =>
+    request("/admin/ledger", { query: { ...p } }),
+  /** NOT BUILT: GET /admin/ledger/health — txns whose legs don't sum to 0, wallets that don't match the ledger. */
+  health: (): Promise<LedgerHealth> =>
+    request("/admin/ledger/health"),
+};
+
+/* ---------------- Payments (admin) ---------------- */
+
+export const payments = {
+  /** NOT BUILT: GET /admin/payments?status=&provider=&q=&page= */
+  list: (p: ListParams & { provider?: string }): Promise<Page<Payment>> =>
+    request("/admin/payments", { query: { ...p } }),
+  /** NOT BUILT: POST /admin/payments/{id}/refund {reason} — reverses the purchase in the ledger (claws back tokens). */
+  refund: (id: string, reason: string): Promise<void> =>
+    request(`/admin/payments/${id}/refund`, { method: "POST", body: { reason }, idempotencyKey: newIdempotencyKey() }),
+  /** NOT BUILT: POST /admin/payments/{id}/reconcile — re-queries the provider (Daraja STK query / Paystack verify). */
+  reconcile: (id: string): Promise<Payment> =>
+    request(`/admin/payments/${id}/reconcile`, { method: "POST" }),
+};
+
+/* ---------------- Unlocks ---------------- */
+
+export const unlocks = {
+  /** NOT BUILT: GET /admin/unlocks?status=&q=&page= */
+  list: (p: ListParams): Promise<Page<Unlock>> =>
+    request("/admin/unlocks", { query: { ...p } }),
+  /** NOT BUILT: POST /admin/unlocks/{id}/refund {reason} — returns tokens to the bucket they came from, status=refunded. */
+  refund: (id: string, reason: string): Promise<void> =>
+    request(`/admin/unlocks/${id}/refund`, { method: "POST", body: { reason }, idempotencyKey: newIdempotencyKey() }),
+};
+
+/* ---------------- Deletions (admin) ---------------- */
+
+export const deletions = {
+  /** GET /admin/deletions — accounts in the 30-day window. */
+  list: (): Promise<PendingDeletion[]> => request("/admin/deletions"),
+  /** POST /admin/deletions/{userId}/restore {reason} */
+  restore: (userId: string, reason: string): Promise<void> =>
+    request(`/admin/deletions/${userId}/restore`, { method: "POST", body: { reason } }),
+  /** POST /admin/deletions/{userId}/purge {reason} — hard delete now instead of waiting 30 days. */
+  purge: (userId: string, reason: string): Promise<void> =>
+    request(`/admin/deletions/${userId}/purge`, { method: "POST", body: { reason } }),
+};
+
+/* ---------------- Settings (admin) ---------------- */
+
+export const settings = {
+  /** NOT BUILT: GET /admin/settings — today these live in application.yml (ndoto.tokens, ndoto.limits) and TokenPricing.java. */
+  get: (): Promise<Settings> => request("/admin/settings"),
+  /** NOT BUILT: PUT /admin/settings */
+  save: (s: Settings, reason: string): Promise<Settings> =>
+    request("/admin/settings", { method: "PUT", body: { ...s, reason } }),
+};
+
+/* ---------------- Staff (admin) ---------------- */
+
+export const staff = {
+  /** NOT BUILT: GET /admin/staff */
+  list: (): Promise<StaffMember[]> => request("/admin/staff"),
+  /** NOT BUILT: POST /admin/staff {phone, roles} — the phone must belong to an existing account. */
+  add: (phone: string, roles: Role[]): Promise<void> =>
+    request("/admin/staff", { method: "POST", body: { phone, roles } }),
+  /** NOT BUILT: PUT /admin/staff/{userId} {roles} */
+  setRoles: (userId: string, roles: Role[]): Promise<void> =>
+    request(`/admin/staff/${userId}`, { method: "PUT", body: { roles } }),
+  /** NOT BUILT: DELETE /admin/staff/{userId} */
+  remove: (userId: string): Promise<void> =>
+    request(`/admin/staff/${userId}`, { method: "DELETE" }),
+};
+
+/* ---------------- Audit log (admin) ---------------- */
+
+export const audit = {
+  /** GET /admin/audit?actor=&action=&target_id=&page= */
+  list: (p: ListParams & { action?: string }): Promise<Page<AuditEntry>> =>
+    request("/admin/audit", { query: { ...p } }),
+};
+
+/* ---------------- Seed users ---------------- */
+
+export interface SeedUser {
+  user_id: string;
+  key: string;
+  name: string | null;
+  gender: string | null;
+  age: number | null;
+  city: string | null;
+  photo: string | null;
+  status: string;
+}
+
+export interface SeedSyncResult {
+  created: number;
+  updated: number;
+  deleted: number;
+  total: number;
+}
+
+export const seedUsers = {
+  /** GET /admin/seed-users */
+  list: (): Promise<{ items: SeedUser[]; total: number; file_configured: boolean }> =>
+    request("/admin/seed-users"),
+  /** POST /admin/seed-users/sync: re-reads SEED_USERS_FILE (adds, edits, removes). */
+  sync: (): Promise<SeedSyncResult> =>
+    request("/admin/seed-users/sync", { method: "POST" }),
+  /** DELETE /admin/seed-users: deletes every seed user. */
+  deleteAll: (): Promise<{ deleted: number }> =>
+    request("/admin/seed-users", { method: "DELETE" }),
+};
+
+export interface SeedPerson {
+  id: string;
+  name: string;
+  photo: string | null;
+}
+
+export interface SeedChat {
+  id: string;
+  status: "open" | "closed";
+  seed: SeedPerson;
+  member: SeedPerson;
+  last_message: string | null;
+  last_message_at: string;
+  last_from_seed: boolean;
+  unread: number;
+}
+
+export interface SeedChatMessage {
+  id: string;
+  sender_id: string;
+  mine: boolean; // sent by the seed user
+  body: string;
+  warning?: string;
+  created_at: string;
+  status: "sent" | "delivered" | "read";
+}
+
+export interface SeedThread {
+  id: string;
+  status: "open" | "closed";
+  seed: SeedPerson;
+  other: { id: string; first_name: string | null; photo: string | null; online: boolean };
+  can_send: boolean;
+  awaiting_reply: boolean;
+  messages: SeedChatMessage[];
+}
+
+export const seedInbox = {
+  /** GET /admin/seed-users/inbox?waiting= — chats members opened with seed users; waiting=true: last message is the member's. */
+  list: (p: { waiting?: boolean; page?: number }): Promise<Page<SeedChat>> =>
+    request("/admin/seed-users/inbox", { query: { waiting: p.waiting ? "true" : undefined, page: p.page } }),
+  /** GET /admin/seed-users/inbox/{id} — the latest 50 messages, as the seed user sees them. */
+  thread: (id: string): Promise<SeedThread> => request(`/admin/seed-users/inbox/${id}`),
+  /** POST /admin/seed-users/inbox/{id}/read — the member sees a read receipt. */
+  markRead: (id: string): Promise<{ read: boolean }> =>
+    request(`/admin/seed-users/inbox/${id}/read`, { method: "POST" }),
+  /** POST /admin/seed-users/inbox/{id}/messages {body} — sent as the seed user; audited. */
+  reply: (id: string, body: string): Promise<SeedChatMessage> =>
+    request(`/admin/seed-users/inbox/${id}/messages`, { method: "POST", body: { body } }),
+};
