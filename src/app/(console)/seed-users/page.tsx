@@ -29,7 +29,7 @@ export default function SeedUsersPage() {
     setResult(null);
     try {
       const r: SeedSyncResult = await seedUsers.sync();
-      setResult(`${r.total} in the file: ${r.created} added, ${r.updated} updated, ${r.deleted} removed.`);
+      setResult(`${r.total} in the file: ${r.created} added, ${r.skipped} already here and left as they are.`);
       await reload();
     } catch (e) {
       setSyncError(e instanceof Error ? e.message : String(e));
@@ -42,31 +42,33 @@ export default function SeedUsersPage() {
     <RequirePerm perm="seed_users.manage">
       <PageHeader
         title="Seed users"
-        subtitle="People loaded from the seed users file (SEED_USERS_FILE). Edit the file, then sync. Removing someone from the file and syncing deletes them."
+        subtitle="Demo profiles that members can discover and chat with. Add, edit and delete them here. Import from file only adds people from the seed users file who aren't here yet."
         actions={
           <div className="row gap-sm">
-            <button className="btn" onClick={sync} disabled={syncing || data?.file_configured === false}>
-              {syncing ? "Syncing…" : "Sync from file"}
-            </button>
+            <Link className="btn btn-primary" href="/seed-users/new">Add seed user</Link>
+            {data?.file_configured && (
+              <button className="btn" onClick={sync} disabled={syncing}>
+                {syncing ? "Importing…" : "Import from file"}
+              </button>
+            )}
             <button className="btn btn-danger" onClick={() => setConfirmDelete(true)} disabled={!data?.items.length}>
               Delete all
             </button>
           </div>
         }
       />
-      {data?.file_configured === false && <ErrorBox error="SEED_USERS_FILE is not set on the server, so there is no file to sync from." />}
       {result && <div className="card">{result}</div>}
       {syncError && <ErrorBox error={syncError} />}
       {error && <ErrorBox error={error} onRetry={reload} />}
-      {loading && !data ? <Loading /> : data && data.items.length === 0 ? <Empty>No seed users.</Empty> : data && (
+      {loading && !data ? <Loading /> : data && data.items.length === 0 ? <Empty>No seed users yet. <Link href="/seed-users/new">Add one</Link>.</Empty> : data && (
         <div className="card flush">
           <table>
-            <thead><tr><th /><th>Name</th><th>Key</th><th>Gender</th><th>Age</th><th>City</th><th className="num">Unlock price</th><th>Status</th></tr></thead>
+            <thead><tr><th /><th>Name</th><th>Key</th><th>Gender</th><th>Age</th><th>City</th><th className="num">Unlock price</th><th>Status</th><th /></tr></thead>
             <tbody>
               {data.items.map((s) => (
                 <tr key={s.user_id}>
                   <td>{s.photo && <img src={s.photo} alt="" width={36} height={36} style={{ objectFit: "cover", borderRadius: 8 }} />}</td>
-                  <td><Link href={`/users/${s.user_id}`}>{s.name}</Link></td>
+                  <td><Link href={`/seed-users/${s.user_id}`}>{s.name}</Link></td>
                   <td className="mono">{s.key}</td>
                   <td>{s.gender}</td>
                   <td>{s.age}</td>
@@ -78,6 +80,7 @@ export default function SeedUsersPage() {
                     </div>
                   </td>
                   <td>{s.status}</td>
+                  <td><Link className="btn btn-sm" href={`/seed-users/${s.user_id}`}>Edit profile</Link></td>
                 </tr>
               ))}
             </tbody>
@@ -86,7 +89,7 @@ export default function SeedUsersPage() {
       )}
       <ActionDialog open={!!priceFor} onClose={() => setPriceFor(null)} title={`Unlock price for ${priceFor?.name ?? "seed user"}`}
         confirmLabel="Save" reasonRequired={false}
-        description="What members pay to unlock this person, Ksh 1 to 50. A sync keeps it, unless the seed users file sets unlock_price for them."
+        description="What members pay to unlock this person, Ksh 1 to 50."
         onConfirm={async (r) => {
           if (!priceValid) throw new Error("Enter a whole number from 1 to 50.");
           await seedUsers.setUnlockPrice(priceFor!.user_id, priceNum, r);
@@ -99,7 +102,7 @@ export default function SeedUsersPage() {
       </ActionDialog>
       <ActionDialog open={confirmDelete} onClose={() => setConfirmDelete(false)} title="Delete all seed users" danger
         confirmLabel="Delete all" reasonRequired={false}
-        description={`This deletes ${data?.items.length ?? 0} seed users with their likes, chats and photos. Real users are not touched. The file is kept, so a sync brings them back.`}
+        description={`This deletes ${data?.items.length ?? 0} seed users with their likes, chats and photos. Real users are not touched. Importing from the file adds back the people in it.`}
         onConfirm={async () => { const r = await seedUsers.deleteAll(); setResult(`Deleted ${r.deleted} seed users.`); await reload(); }} />
     </RequirePerm>
   );

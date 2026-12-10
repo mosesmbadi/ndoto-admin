@@ -68,6 +68,8 @@ async function tryRefresh(): Promise<boolean> {
 export interface RequestOptions {
   method?: string;
   body?: unknown;
+  /** Multipart upload; sent instead of `body`, with the browser setting the Content-Type and boundary. */
+  form?: FormData;
   query?: Record<string, string | number | boolean | undefined | null>;
   auth?: boolean;
   idempotencyKey?: string;
@@ -79,7 +81,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}, retrie
     if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
   }
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
+  if (opts.body !== undefined && !opts.form) headers["Content-Type"] = "application/json";
   if (opts.idempotencyKey) headers["Idempotency-Key"] = opts.idempotencyKey;
   const at = tokens.access();
   if (opts.auth !== false && at) headers.Authorization = `Bearer ${at}`;
@@ -87,7 +89,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}, retrie
   const res = await fetch(url, {
     method: opts.method ?? "GET",
     headers,
-    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+    body: opts.form ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
   });
 
   if (res.status === 401 && opts.auth !== false && !retried && (await tryRefresh())) {

@@ -164,3 +164,8 @@ blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--bord
   .sidebar { width: 100%; height: auto; position: static; }
   .main { padding: 16px; }
 }
+
+/* Seed user form */
+fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
+.photo-thumb .row { flex-wrap: wrap; }
+.photo-main { outline: 2px solid var(--primary); outline-offset: 2px; }
