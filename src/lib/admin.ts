@@ -231,6 +231,7 @@ export interface SeedUser {
   city: string | null;
   photo: string | null;
   status: string;
+  unlock_price: number | null;
 }
 
 export interface SeedSyncResult {
@@ -247,6 +248,9 @@ export const seedUsers = {
   /** POST /admin/seed-users/sync: re-reads SEED_USERS_FILE (adds, edits, removes). */
   sync: (): Promise<SeedSyncResult> =>
     request("/admin/seed-users/sync", { method: "POST" }),
+  /** PATCH /admin/seed-users/{id}/unlock-price {unlock_price, reason?}: Ksh 1 to 50. Kept on sync unless the file sets one. */
+  setUnlockPrice: (id: string, unlockPrice: number, reason?: string): Promise<{ user_id: string; unlock_price: number }> =>
+    request(`/admin/seed-users/${id}/unlock-price`, { method: "PATCH", body: { unlock_price: unlockPrice, reason: reason || undefined } }),
   /** DELETE /admin/seed-users: deletes every seed user. */
   deleteAll: (): Promise<{ deleted: number }> =>
     request("/admin/seed-users", { method: "DELETE" }),
