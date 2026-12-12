@@ -70,6 +70,7 @@ export interface Wallet {
 }
 
 export interface AdminUserDetail extends AdminUser {
+  seed?: boolean; // a seed (demo) user, not a real person
   bio?: string;
   intent?: string;
   origin_country?: string;

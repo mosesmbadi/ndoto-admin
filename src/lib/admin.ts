@@ -232,6 +232,10 @@ export interface SeedUser {
   photo: string | null;
   status: string;
   unlock_price: number | null;
+  unlock_currency: string | null; // KES, or USD (in cents) for seed users living abroad
+  email: string | null; // how moderators sign in as them on a phone
+  has_password: boolean;
+  resident_country: string | null;
 }
 
 export interface SeedSyncResult {
@@ -251,6 +255,9 @@ export const seedUsers = {
   /** PATCH /admin/seed-users/{id}/unlock-price {unlock_price, reason?}: Ksh 1 to 50. Kept on sync unless the file sets one. */
   setUnlockPrice: (id: string, unlockPrice: number, reason?: string): Promise<{ user_id: string; unlock_price: number }> =>
     request(`/admin/seed-users/${id}/unlock-price`, { method: "PATCH", body: { unlock_price: unlockPrice, reason: reason || undefined } }),
+  /** PATCH /admin/seed-users/{id}/account {email?, password?, resident_country?}: fields left out are kept; a blank email removes the sign-in. */
+  setAccount: (id: string, body: { email?: string; password?: string; resident_country?: string }): Promise<unknown> =>
+    request(`/admin/seed-users/${id}/account`, { method: "PATCH", body }),
   /** DELETE /admin/seed-users: deletes every seed user. */
   deleteAll: (): Promise<{ deleted: number }> =>
     request("/admin/seed-users", { method: "DELETE" }),
@@ -273,11 +280,37 @@ export interface SeedChat {
   unread: number;
 }
 
+export interface SeedTip {
+  id: string;
+  amount: number; // whole units, or cents for USD
+  fee: number;
+  net: number;
+  currency: string;
+  note?: string;
+  status: "requested" | "paying" | "sent" | "declined" | "cancelled";
+  is_request: boolean;
+  can_cancel: boolean; // the seed user's own open request
+  created_at: string;
+  sent_at?: string;
+}
+
+export interface TipConfig {
+  available: boolean;
+  method: "wallet" | "card" | null;
+  currency: string;
+  symbol: string;
+  min: number;
+  max: number;
+  fee_percent: number;
+}
+
 export interface SeedChatMessage {
   id: string;
   sender_id: string;
   mine: boolean; // sent by the seed user
-  body: string;
+  kind: "text" | "tip" | "tip_request";
+  body: string | null;
+  tip?: SeedTip;
   warning?: string;
   created_at: string;
   status: "sent" | "delivered" | "read";
@@ -305,4 +338,33 @@ export const seedInbox = {
   /** POST /admin/seed-users/inbox/{id}/messages {body} — sent as the seed user; audited. */
   reply: (id: string, body: string): Promise<SeedChatMessage> =>
     request(`/admin/seed-users/inbox/${id}/messages`, { method: "POST", body: { body } }),
+  /** GET /admin/seed-users/inbox/{id}/tips/config — the seed user's tip limits and currency. */
+  tipConfig: (id: string): Promise<TipConfig> => request(`/admin/seed-users/inbox/${id}/tips/config`),
+  /** POST /admin/seed-users/inbox/{id}/tip-requests {amount, note?} — asks the member for a tip as the seed user; audited. */
+  requestTip: (id: string, amount: number, note: string | undefined, idempotencyKey: string): Promise<SeedTip> =>
+    request(`/admin/seed-users/inbox/${id}/tip-requests`, { method: "POST", body: { amount, note }, idempotencyKey }),
+  /** POST /admin/seed-users/inbox/{id}/tips/{tipId}/cancel — withdraws the seed user's open request; audited. */
+  cancelTip: (id: string, tipId: string): Promise<SeedTip> =>
+    request(`/admin/seed-users/inbox/${id}/tips/${tipId}/cancel`, { method: "POST" }),
+};
+
+export interface SeedLike {
+  user_id: string;
+  name: string | null;
+  age: number | null;
+  city: string | null;
+  photo: string | null;
+  status: string;
+  liked_at: string;
+  liked_back: boolean;
+  can_like_back: boolean;
+}
+
+export const seedLikes = {
+  /** GET /admin/seed-users/{id}/likes — everyone who likes this seed user, newest first. */
+  list: (seedId: string): Promise<{ items: SeedLike[]; total: number }> =>
+    request(`/admin/seed-users/${seedId}/likes`),
+  /** POST /admin/seed-users/{id}/likes/{memberId} — likes them back as the seed user (a match); audited. */
+  likeBack: (seedId: string, memberId: string): Promise<{ user_id: string; liked_back: boolean }> =>
+    request(`/admin/seed-users/${seedId}/likes/${memberId}`, { method: "POST" }),
 };

@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { seedInbox, type SeedThread } from "@/lib/admin";
-import { fmtDate } from "@/lib/format";
+import { seedInbox, type SeedChatMessage, type SeedThread, type TipConfig } from "@/lib/admin";
+import { newIdempotencyKey } from "@/lib/api";
+import { fmtDate, fmtTip } from "@/lib/format";
 import { useLoad } from "@/lib/useLoad";
 import { RequirePerm } from "@/components/Shell";
 import { Badge, Empty, ErrorBox, Loading, PageHeader, Pager, Tabs } from "@/components/ui";
@@ -135,7 +136,7 @@ function Thread({ id, onChanged }: { id: string; onChanged: () => void }) {
         {thread.messages.length === 0 && <p className="muted">No messages yet.</p>}
         {thread.messages.map((m) => (
           <div key={m.id} className={`bubble ${m.mine ? "bubble-me bubble-seed" : ""} ${m.warning ? "bubble-flag" : ""}`}>
-            <div>{m.body}</div>
+            {m.tip ? <TipCard m={m} chatId={id} onChanged={load} /> : <div>{m.body}</div>}
             {m.warning && <div className="small flag-text">Flagged: {m.warning}</div>}
             <div className="small" style={{ opacity: 0.75 }}>{fmtDate(m.created_at)}{m.mine ? ` · ${m.status}` : ""}</div>
           </div>
@@ -143,6 +144,8 @@ function Thread({ id, onChanged }: { id: string; onChanged: () => void }) {
       </div>
       {thread.can_send ? (
         <div className="stack">
+          <TipRequest chatId={id} seedName={thread.seed.name} memberName={thread.other.first_name ?? "the member"}
+            onSent={async () => { await load(); onChanged(); }} />
           <textarea rows={3} maxLength={2000} value={draft} placeholder={`Reply as ${thread.seed.name}`}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} />
@@ -155,6 +158,137 @@ function Thread({ id, onChanged }: { id: string; onChanged: () => void }) {
       ) : (
         <p className="muted">{thread.status === "closed" ? "This chat was closed, so no more messages can be sent." : "You can't send in this chat right now."}</p>
       )}
+    </div>
+  );
+}
+
+const TIP_STATUS: Record<string, { label: string; tone: string }> = {
+  requested: { label: "waiting", tone: "amber" },
+  paying: { label: "paying", tone: "amber" },
+  sent: { label: "paid", tone: "green" },
+  declined: { label: "declined", tone: "red" },
+  cancelled: { label: "cancelled", tone: "gray" },
+};
+
+/** A tip or tip request in the chat, as the seed user sees it. */
+function TipCard({ m, chatId, onChanged }: { m: SeedChatMessage; chatId: string; onChanged: () => Promise<void> }) {
+  const tip = m.tip!;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const amount = fmtTip(tip.amount, tip.currency);
+  const st = TIP_STATUS[tip.status] ?? { label: tip.status, tone: "gray" };
+  const title = m.kind === "tip_request"
+    ? (m.mine ? `Asked for a tip of ${amount}` : `Asked you for a tip of ${amount}`)
+    : (m.mine ? `Sent a tip of ${amount}` : `Sent you a tip of ${amount}`);
+
+  async function cancel() {
+    setBusy(true);
+    setError(null);
+    try {
+      await seedInbox.cancelTip(chatId, tip.id);
+      await onChanged();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack" style={{ gap: 4 }}>
+      <div className="row gap-sm"><strong>{title}</strong>{m.kind === "tip_request" && <Badge value={st.label} tone={st.tone} />}</div>
+      {tip.note && <div>{tip.note}</div>}
+      {tip.status === "sent" && !m.mine && tip.fee > 0 && (
+        <div className="small">{fmtTip(tip.net, tip.currency)} after the {fmtTip(tip.fee, tip.currency)} fee</div>
+      )}
+      {tip.can_cancel && (
+        <div><button className="btn btn-sm" onClick={cancel} disabled={busy}>{busy ? "Cancelling…" : "Cancel request"}</button></div>
+      )}
+      {error && <ErrorBox error={error} />}
+    </div>
+  );
+}
+
+/** Ask the member for a tip as the seed user. Opens a small form; the limits come from the server. */
+function TipRequest({ chatId, seedName, memberName, onSent }: { chatId: string; seedName: string; memberName: string; onSent: () => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [config, setConfig] = useState<TipConfig | null>(null);
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // One key per request typed: a double click or a retry after a timeout asks only once.
+  const idemKey = useRef(newIdempotencyKey());
+
+  async function show() {
+    setOpen(true);
+    setError(null);
+    try {
+      setConfig(await seedInbox.tipConfig(chatId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  if (!open) {
+    return <div><button className="btn btn-sm" onClick={show}>Request a tip as {seedName}</button></div>;
+  }
+
+  const cents = config?.currency === "USD"; // card tips are in US cents; the form takes dollars
+  const units = Math.round(Number(amount) * (cents ? 100 : 1));
+  const valid = !!config && amount !== "" && Number.isFinite(units) && units >= config.min && units <= config.max;
+
+  async function submit() {
+    if (!valid || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await seedInbox.requestTip(chatId, units, note.trim() || undefined, idemKey.current);
+      idemKey.current = newIdempotencyKey();
+      setAmount("");
+      setNote("");
+      setOpen(false);
+      await onSent();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function changed(set: (v: string) => void) {
+    return (e: { target: { value: string } }) => { set(e.target.value); idemKey.current = newIdempotencyKey(); };
+  }
+
+  return (
+    <div className="card stack">
+      <strong>Ask {memberName} for a tip</strong>
+      {config && !config.available && <p className="muted small">Tips aren&apos;t available in {seedName}&apos;s country.</p>}
+      {config?.available && (
+        <>
+          <p className="muted small">
+            {fmtTip(config.min, config.currency)} to {fmtTip(config.max, config.currency)}.
+            {config.fee_percent > 0 ? ` Ndoto keeps ${config.fee_percent}%.` : ""} {memberName} gets a card in the chat and a push, and can pay or decline.
+          </p>
+          <div className="row gap-sm wrap">
+            <label className="field"><span>Amount ({config.symbol})</span>
+              <input type="number" min={cents ? config.min / 100 : config.min} max={cents ? config.max / 100 : config.max}
+                step={1} value={amount} onChange={changed(setAmount)} autoFocus />
+            </label>
+            <label className="field grow"><span>Note (optional)</span>
+              <input maxLength={140} value={note} onChange={changed(setNote)} />
+            </label>
+          </div>
+        </>
+      )}
+      {!config && !error && <Loading />}
+      {error && <ErrorBox error={error} />}
+      <div className="row gap-sm end">
+        <button className="btn" onClick={() => { setOpen(false); setError(null); }} disabled={busy}>Cancel</button>
+        {config?.available && (
+          <button className="btn btn-primary" onClick={submit} disabled={!valid || busy}>{busy ? "Sending…" : "Send request"}</button>
+        )}
+      </div>
     </div>
   );
 }

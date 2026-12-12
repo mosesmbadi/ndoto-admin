@@ -8,6 +8,7 @@ import { fmtDate, VERIFIED_LABEL } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useLoad } from "@/lib/useLoad";
 import { RequirePerm } from "@/components/Shell";
+import { SeedLikes } from "@/components/SeedLikes";
 import { ActionDialog, Badge, ErrorBox, Loading, PageHeader } from "@/components/ui";
 
 type Dialog =
@@ -56,6 +57,8 @@ export default function UserDetailPage() {
           {can("users.delete") && u.status !== "deleting" && <button className="btn btn-danger" onClick={() => setDialog({ kind: "delete" })}>Delete account</button>}
         </div>
       </div>
+
+      {u.seed && can("seed_users.manage") && <SeedLikes seedId={u.id} seedName={u.first_name ?? "this seed user"} onChanged={reload} />}
 
       <div className="grid2">
         <div className="card">
