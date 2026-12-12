@@ -238,26 +238,83 @@ export interface SeedUser {
   resident_country: string | null;
 }
 
+/** Imports only people from the file who are not loaded yet; it never changes or deletes anyone. */
 export interface SeedSyncResult {
   created: number;
-  updated: number;
-  deleted: number;
+  skipped: number;
   total: number;
 }
 
+export type Gender = "woman" | "man" | "nonbinary";
+export type Intent = "marriage" | "long_term" | "short_term" | "friendship" | "open";
+
+/** What the add and edit forms send. Photos are sent separately. */
+export interface SeedUserInput {
+  name: string;
+  gender: Gender;
+  interested_in: Gender[];
+  age: number;
+  city: string;
+  origin: string | null;
+  intent: Intent;
+  job: string | null;
+  faith: string | null;
+  bio: string | null;
+  interests: string[];
+  languages: string[];
+  prompts: { question: string; answer: string }[];
+  looking_in: string[];
+  verified: boolean;
+  unlock_price: number;
+}
+
+export interface SeedUserDetail extends SeedUserInput {
+  user_id: string;
+  key: string;
+  status: string;
+  country: string | null;
+  photos: { index: number; url: string }[];
+}
+
 export const seedUsers = {
-  /** GET /admin/seed-users */
-  list: (): Promise<{ items: SeedUser[]; total: number; file_configured: boolean }> =>
+  /** GET /admin/seed-users: also the cities a seed user can live or look in. */
+  list: (): Promise<{ items: SeedUser[]; total: number; file_configured: boolean; cities: string[] }> =>
     request("/admin/seed-users"),
-  /** POST /admin/seed-users/sync: re-reads SEED_USERS_FILE (adds, edits, removes). */
-  sync: (): Promise<SeedSyncResult> =>
-    request("/admin/seed-users/sync", { method: "POST" }),
-  /** PATCH /admin/seed-users/{id}/unlock-price {unlock_price, reason?}: Ksh 1 to 50. Kept on sync unless the file sets one. */
+  /** GET /admin/seed-users/{id} */
+  get: (id: string): Promise<SeedUserDetail> => request(`/admin/seed-users/${id}`),
+  /** POST /admin/seed-users (multipart: "data" JSON + 1 to 9 "photos"). */
+  create: (data: SeedUserInput, photos: Blob[]): Promise<SeedUserDetail> => {
+    const form = new FormData();
+    form.append("data", new Blob([JSON.stringify(data)], { type: "application/json" }));
+    photos.forEach((p, i) => form.append("photos", p, `photo-${i + 1}.jpg`));
+    return request("/admin/seed-users", { method: "POST", form });
+  },
+  /** PUT /admin/seed-users/{id}: replaces the details (not photos). */
+  update: (id: string, data: SeedUserInput): Promise<SeedUserDetail> =>
+    request(`/admin/seed-users/${id}`, { method: "PUT", body: data }),
+  /** DELETE /admin/seed-users/{id}: deletes one seed user with their likes, chats and photos. */
+  remove: (id: string): Promise<{ deleted: number }> => request(`/admin/seed-users/${id}`, { method: "DELETE" }),
+  /** POST /admin/seed-users/{id}/photos (multipart "file"). */
+  addPhoto: (id: string, photo: Blob): Promise<SeedUserDetail> => {
+    const form = new FormData();
+    form.append("file", photo, "photo.jpg");
+    return request(`/admin/seed-users/${id}/photos`, { method: "POST", form });
+  },
+  /** DELETE /admin/seed-users/{id}/photos/{index}: the last photo can't be removed. */
+  removePhoto: (id: string, index: number): Promise<SeedUserDetail> =>
+    request(`/admin/seed-users/${id}/photos/${index}`, { method: "DELETE" }),
+  /** PUT /admin/seed-users/{id}/photos/order {order}: current indexes in their new order; the first is the preview. */
+  reorderPhotos: (id: string, order: number[]): Promise<SeedUserDetail> =>
+    request(`/admin/seed-users/${id}/photos/order`, { method: "PUT", body: { order } }),
+  /** PATCH /admin/seed-users/{id}/unlock-price {unlock_price, reason?}: Ksh 1 to 50. */
   setUnlockPrice: (id: string, unlockPrice: number, reason?: string): Promise<{ user_id: string; unlock_price: number }> =>
     request(`/admin/seed-users/${id}/unlock-price`, { method: "PATCH", body: { unlock_price: unlockPrice, reason: reason || undefined } }),
   /** PATCH /admin/seed-users/{id}/account {email?, password?, resident_country?}: fields left out are kept; a blank email removes the sign-in. */
   setAccount: (id: string, body: { email?: string; password?: string; resident_country?: string }): Promise<unknown> =>
     request(`/admin/seed-users/${id}/account`, { method: "PATCH", body }),
+  /** POST /admin/seed-users/sync: imports people from SEED_USERS_FILE who are not loaded yet. */
+  sync: (): Promise<SeedSyncResult> =>
+    request("/admin/seed-users/sync", { method: "POST" }),
   /** DELETE /admin/seed-users: deletes every seed user. */
   deleteAll: (): Promise<{ deleted: number }> =>
     request("/admin/seed-users", { method: "DELETE" }),
