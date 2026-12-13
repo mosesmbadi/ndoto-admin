@@ -238,4 +238,19 @@ export interface Metrics {
   unlocks_30d: number;
   premium_active: number;
   by_city: { city: string; users: number }[];
+  /** Absent until the backend with tip stats is deployed. */
+  tips_30d?: TipStats;
+}
+
+/** Tips over the last 30 days. Request counts are by outcome; "open" requests are still waiting to be paid. */
+export interface TipStats {
+  requests_total: number;
+  requests_open: number;
+  requests_paid: number;
+  requests_declined: number;
+  requests_cancelled: number;
+  requests_by_seed: number;
+  direct_sent: number;
+  /** Paid tips only. amount and fee are whole Ksh, or cents for USD. */
+  volume: { currency: string; tips: number; amount: number; fee: number }[];
 }

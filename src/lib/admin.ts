@@ -425,3 +425,45 @@ export const seedLikes = {
   likeBack: (seedId: string, memberId: string): Promise<{ user_id: string; liked_back: boolean }> =>
     request(`/admin/seed-users/${seedId}/likes/${memberId}`, { method: "POST" }),
 };
+
+/* ---------------- Push announcements (admin) ---------------- */
+
+/** Who an announcement goes to. Leave every field out for everyone; with user_id the other filters are ignored. */
+export interface PushAudienceFilter {
+  country?: string; // 2-letter code, e.g. KE
+  city?: string;
+  gender?: Gender;
+  user_id?: string;
+}
+
+export interface PushAudience {
+  /** Members it would reach: active, not seed users, with a phone registered and announcements switched on. */
+  recipients: number;
+  limits: { title: number; body: number };
+  countries: { value: string; members: number }[];
+  cities: { value: string; members: number }[];
+}
+
+export interface PushBroadcast {
+  id: string;
+  title: string;
+  body: string;
+  audience: string; // in words, e.g. "Women in Nairobi, KE"
+  recipients: number;
+  sent_by: string;
+  created_at: string;
+  /** Live outbox counts. Missing once the outbox rows are cleaned up, 14 days after sending. */
+  delivery?: { waiting: number; sent: number; skipped: number; failed: number };
+}
+
+export const pushes = {
+  /** GET /admin/push/audience?country=&city=&gender=&user_id= */
+  audience: (f: PushAudienceFilter): Promise<PushAudience> =>
+    request("/admin/push/audience", { query: { ...f } }),
+  /** POST /admin/push {title, body, ...filter, reason?} with Idempotency-Key, so a retry can't send twice. Audited. */
+  send: (title: string, body: string, f: PushAudienceFilter, reason: string, idempotencyKey: string): Promise<PushBroadcast> =>
+    request("/admin/push", { method: "POST", body: { title, body, ...f, reason: reason || undefined }, idempotencyKey }),
+  /** GET /admin/push?page=&size= — announcements sent, newest first. */
+  list: (p: ListParams): Promise<Page<PushBroadcast>> =>
+    request("/admin/push", { query: { ...p } }),
+};

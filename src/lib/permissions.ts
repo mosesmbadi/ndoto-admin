@@ -22,6 +22,7 @@ export type Permission =
   | "unlocks.refund"
   | "deletions.manage"
   | "seed_users.manage"
+  | "push.send"
   | "settings.edit"
   | "staff.manage"
   | "audit.view";
@@ -50,6 +51,7 @@ const ADMIN: Permission[] = [
   "unlocks.refund",
   "deletions.manage",
   "seed_users.manage",
+  "push.send",
   "settings.edit",
   "staff.manage",
   "audit.view",

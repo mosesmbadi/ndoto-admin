@@ -33,6 +33,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
       { href: "/deletions", label: "Pending deletions", perm: "deletions.manage" },
       { href: "/seed-users", label: "Seed users", perm: "seed_users.manage" },
       { href: "/seed-inbox", label: "Seed inbox", perm: "seed_users.manage" },
+      { href: "/notifications", label: "Push notifications", perm: "push.send" },
       { href: "/settings", label: "App settings", perm: "settings.edit" },
       { href: "/staff", label: "Staff & roles", perm: "staff.manage" },
       { href: "/audit", label: "Audit log", perm: "audit.view" },
@@ -41,7 +42,7 @@ const NAV: { section: string; items: { href: string; label: string; perm: Permis
 ];
 
 // Screens the API serves today. The others have no backend endpoints yet, so they are hidden rather than shown broken.
-const LIVE = new Set(["/dashboard", "/reports", "/flagged-messages", "/users", "/deletions", "/seed-users", "/seed-inbox", "/audit"]);
+const LIVE = new Set(["/dashboard", "/reports", "/flagged-messages", "/users", "/deletions", "/seed-users", "/seed-inbox", "/notifications", "/audit"]);
 
 export function Shell({ children }: { children: ReactNode }) {
   const { me, can, signOut } = useSession();

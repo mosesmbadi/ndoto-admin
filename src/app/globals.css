@@ -169,3 +169,8 @@ blockquote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--bord
 fieldset.field { border: 0; padding: 0; margin: 0; min-width: 0; }
 .photo-thumb .row { flex-wrap: wrap; }
 .photo-main { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* Push notification preview (notifications page) */
+.push-preview { background: var(--bg); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.push-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.push-body { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

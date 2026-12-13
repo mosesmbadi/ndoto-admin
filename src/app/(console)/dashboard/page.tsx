@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { metrics } from "@/lib/admin";
-import { fmtMoney } from "@/lib/format";
+import { fmtMoney, fmtTip } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useLoad } from "@/lib/useLoad";
 import { ErrorBox, Loading, PageHeader, Stat } from "@/components/ui";
+import type { TipStats } from "@/lib/types";
 
 export default function DashboardPage() {
   const { can } = useSession();
@@ -43,6 +44,7 @@ export default function DashboardPage() {
           </div>
         </>
       )}
+      {m.tips_30d && <TipsSection t={m.tips_30d} showMoney={can("payments.view")} />}
       <div className="grid2">
         <div className="card">
           <h3>Signups, last 7 days</h3>
@@ -65,6 +67,34 @@ export default function DashboardPage() {
             </div>
           ))}
         </div>
+      </div>
+    </>
+  );
+}
+
+function pct(n: number, of: number): string | undefined {
+  return of > 0 ? `${Math.round((n / of) * 100)}% of requests` : undefined;
+}
+
+function TipsSection({ t, showMoney }: { t: TipStats; showMoney: boolean }) {
+  const total = t.requests_total;
+  return (
+    <>
+      <h3 className="section">Tips (30 days)</h3>
+      <div className="grid4">
+        <Stat label="Tip requests" value={total}
+          hint={t.requests_by_seed > 0 ? `${t.requests_by_seed} made by seed users` : undefined} />
+        <Stat label="Paid" value={t.requests_paid} hint={pct(t.requests_paid, total)} />
+        <Stat label="Declined" value={t.requests_declined} hint={pct(t.requests_declined, total)} />
+        <Stat label="Cancelled" value={t.requests_cancelled} hint={pct(t.requests_cancelled, total)} />
+      </div>
+      <div className="grid4">
+        <Stat label="Still waiting" value={t.requests_open} hint={pct(t.requests_open, total)} />
+        <Stat label="Tips sent without a request" value={t.direct_sent} />
+        {showMoney && t.volume.map((v) => (
+          <Stat key={v.currency} label={`Tipped (${v.currency})`} value={fmtTip(v.amount, v.currency)}
+            hint={`${v.tips} paid tip${v.tips === 1 ? "" : "s"}, ${fmtTip(v.fee, v.currency)} in fees`} />
+        ))}
       </div>
     </>
   );

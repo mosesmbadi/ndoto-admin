@@ -55,6 +55,7 @@ export default function UserDetailPage() {
             <button className="btn btn-primary" onClick={() => setDialog({ kind: "reinstate" })}>Reinstate</button>
           )}
           {can("users.delete") && u.status !== "deleting" && <button className="btn btn-danger" onClick={() => setDialog({ kind: "delete" })}>Delete account</button>}
+          {can("push.send") && <Link className="btn" href={`/notifications?user=${u.id}`}>Send push notification</Link>}
         </div>
       </div>
 
